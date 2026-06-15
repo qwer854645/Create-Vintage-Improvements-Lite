@@ -1,0 +1,59 @@
+Create: Vintage Improvements Lite
+=================================
+
+This repository is a fork and lite rebuild of the Minecraft mod
+"Create: Vintage Improvements".
+
+Fork Source
+-----------
+- Repository: https://github.com/SSWTLZZ69/Create-Vintage-Improvements
+- Branch basis: 1.21.1
+- Repository license file: LICENSE.txt (LGPL-2.1, NeoForge MDK template)
+
+Original Mod
+------------
+- Mod name: Create: Vintage Improvements
+- Author: Negodya1
+
+Repository License Files
+------------------------
+This repository follows the same license file layout as the upstream fork:
+
+- LICENSE.txt: GNU Lesser General Public License v2.1, as shipped with the
+  NeoForge / Minecraft Forge mod development kit template in the upstream
+  repository.
+- CREDITS.txt: upstream toolchain and community credits file.
+
+The LICENSE.txt file explicitly notes that mod code linked against Forge or
+NeoForge through ordinary Java library mechanics is not bound by the Forge
+license for the mod code itself. See LICENSE.txt for the full terms.
+
+Copyright
+---------
+The mod source code and game assets are property of their original author
+(Negodya1). This Lite edition is maintained as a fork of
+SSWTLZZ69/Create-Vintage-Improvements and is not an official release from
+Negodya1 unless explicitly stated by the original author.
+
+Contributors and Localization
+-----------------------------
+- Catchmons, Junnaturefox & Qi-Month - zh_cn localization
+- padin - en_us localization editing
+- reds - pt_br localization
+
+Third-Party Components
+----------------------
+This mod depends on third-party libraries and APIs distributed under their own
+licenses, including but not limited to:
+
+- NeoForge
+- Minecraft
+- Create
+- Ponder
+- Flywheel
+- Registrate
+- JEI
+- KubeJS
+
+Redistribution must comply with LICENSE.txt and with the license terms of all
+required dependencies.

@@ -7,12 +7,10 @@ modId="${mod_id}"
 namespace="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
-displayURL="https://github.com/SSWTLZZ69/Create-Vintage-Improvements"
-issueTrackerURL="https://github.com/SSWTLZZ69/Create-Vintage-Improvements/issues"
+displayURL="${upstream_repo}"
+issueTrackerURL="${upstream_repo}/issues"
 logoFile="logo.png"
-credits='''Catchmons, Junnaturefox & Qi-Month - zh_cn localization
-padin - en_us localization editing
-reds - pt_br localization'''
+credits='''${mod_credits}'''
 authors="${mod_authors}"
 description='''${mod_description}'''
 
