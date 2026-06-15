@@ -8,6 +8,12 @@ A trimmed fork of [SSWTLZZ69/Create-Vintage-Improvements](https://github.com/SSW
 
 Compared to the full upstream release, Lite is not a byte-for-byte rebuild. It is a reduced edition tailored to modpack needs. For the complete, upstream experience, use the official release from the parent repository.
 
+## AI-Assisted Development
+
+**Parts of this project were created and modified with AI assistance.**
+
+This includes source cleanup, build setup, documentation, licensing notes, and related maintenance work on top of the upstream fork.
+
 ## Upstream
 
 - Original author: Negodya1
