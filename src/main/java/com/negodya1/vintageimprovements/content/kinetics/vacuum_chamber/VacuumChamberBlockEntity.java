@@ -192,7 +192,7 @@ public class VacuumChamberBlockEntity extends BasinOperatingBlockEntity {
 							recipeSpeed = t / 100f;
 					}
 
-					processingTicks = Mth.clamp((Mth.log2((int) (512 / speed))) * Mth.ceil(recipeSpeed * 15) + 1, 1, 512);
+					processingTicks = Mth.clamp((Mth.log2((int) (512 / speed))) * Mth.ceil(recipeSpeed * 12) + 1, 1, 512);
 
 					Optional<BasinBlockEntity> basin = getBasin();
 					if (basin.isPresent()) {

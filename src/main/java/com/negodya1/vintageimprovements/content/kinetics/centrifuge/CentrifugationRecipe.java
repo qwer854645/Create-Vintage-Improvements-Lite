@@ -10,7 +10,7 @@ import com.simibubi.create.content.processing.recipe.ProcessingRecipe;
 import com.simibubi.create.content.processing.sequenced.IAssemblyRecipe;
 import com.simibubi.create.foundation.blockEntity.behaviour.fluid.SmartFluidTankBehaviour;
 import com.simibubi.create.foundation.blockEntity.behaviour.fluid.SmartFluidTankBehaviour.TankSegment;
-import net.createmod.catnip.data.Iterate;
+import com.simibubi.create.foundation.item.ItemHelper;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.chat.Component;
@@ -38,6 +38,8 @@ import java.util.function.Supplier;
 
 public class CentrifugationRecipe extends ProcessingRecipe<RecipeInput, CentrifugationRecipeParams> implements IAssemblyRecipe {
 
+	private static final int MAX_BATCH_SIZE = 64 * 9;
+
 	private final int minimalRPM;
 
 	public static boolean match(CentrifugeBlockEntity centrifuge, Recipe<?> recipe) {
@@ -49,89 +51,161 @@ public class CentrifugationRecipe extends ProcessingRecipe<RecipeInput, Centrifu
 	}
 
 	private static boolean apply(CentrifugeBlockEntity centrifuge, Recipe<?> recipe, boolean test) {
-		IItemHandlerModifiable availableItems = centrifuge.capability;
-		IFluidHandler availableFluids = centrifuge.fluidCapability;
+		IItemHandlerModifiable availableItems = centrifuge.inputInv;
+		IFluidHandler availableFluids = centrifuge.inputTank != null ? centrifuge.inputTank.getCapability() : null;
 
 		if (availableItems == null || availableFluids == null)
 			return false;
+		if (!(recipe instanceof CentrifugationRecipe centrifugeRecipe))
+			return false;
 
-		List<ItemStack> recipeOutputItems = new ArrayList<>();
-		List<FluidStack> recipeOutputFluids = new ArrayList<>();
+		List<Ingredient> ingredients = new LinkedList<>(centrifugeRecipe.getIngredients());
+		List<SizedFluidIngredient> fluidIngredients = centrifugeRecipe.getFluidIngredients();
 
-		List<Ingredient> ingredients = new LinkedList<>(recipe.getIngredients());
-		List<SizedFluidIngredient> fluidIngredients = ((CentrifugationRecipe) recipe).getFluidIngredients();
+		int maxBatches = countMaxBatches(availableItems, availableFluids, ingredients, fluidIngredients);
+		if (maxBatches <= 0)
+			return false;
 
-		for (boolean simulate : Iterate.trueAndFalse) {
-			if (!simulate && test)
-				return true;
+		RandomSource random = centrifuge.getLevel() != null ? centrifuge.getLevel().random : RandomSource.create();
 
-			int[] extractedItemsFromSlot = new int[availableItems.getSlots()];
-			int[] extractedFluidsFromTank = new int[availableFluids.getTanks()];
+		int batches = maxBatches;
+		List<ItemStack> recipeOutputItems = List.of();
+		List<FluidStack> recipeOutputFluids = List.of();
 
-			Ingredients: for (int i = 0; i < ingredients.size(); i++) {
-				Ingredient ingredient = ingredients.get(i);
+		while (batches > 0) {
+			recipeOutputItems = collectItemOutputs(centrifugeRecipe, random, batches);
+			recipeOutputFluids = collectFluidOutputs(centrifugeRecipe, batches);
+			if (centrifuge.acceptOutputs(recipeOutputItems, recipeOutputFluids, true))
+				break;
+			batches--;
+		}
 
-				for (int slot = 0; slot < availableItems.getSlots(); slot++) {
-					if (simulate && availableItems.getStackInSlot(slot).getCount() <= extractedItemsFromSlot[slot])
+		if (batches <= 0)
+			return false;
+		if (test)
+			return true;
+
+		if (!extractIngredients(availableItems, availableFluids, ingredients, fluidIngredients, batches))
+			return false;
+
+		boolean fluidsAffected = !fluidIngredients.isEmpty();
+		if (fluidsAffected) {
+			centrifuge.getBehaviour(SmartFluidTankBehaviour.INPUT).forEach(TankSegment::onFluidStackChanged);
+			centrifuge.getBehaviour(SmartFluidTankBehaviour.OUTPUT).forEach(TankSegment::onFluidStackChanged);
+		}
+
+		return centrifuge.acceptOutputs(recipeOutputItems, recipeOutputFluids, false);
+	}
+
+	private static int countMaxBatches(IItemHandlerModifiable items, IFluidHandler fluids,
+			List<Ingredient> ingredients, List<SizedFluidIngredient> fluidIngredients) {
+		if (ingredients.isEmpty() && fluidIngredients.isEmpty())
+			return 1;
+
+		int[] itemCounts = new int[items.getSlots()];
+		for (int i = 0; i < items.getSlots(); i++)
+			itemCounts[i] = items.getStackInSlot(i).getCount();
+
+		int[] fluidAmounts = new int[fluids.getTanks()];
+		for (int i = 0; i < fluids.getTanks(); i++)
+			fluidAmounts[i] = fluids.getFluidInTank(i).getAmount();
+
+		int batches = 0;
+		while (batches < MAX_BATCH_SIZE) {
+			boolean ok = true;
+
+			for (Ingredient ingredient : ingredients) {
+				boolean found = false;
+				for (int slot = 0; slot < itemCounts.length; slot++) {
+					if (itemCounts[slot] <= 0)
 						continue;
-					ItemStack extracted = availableItems.getStackInSlot(slot);
-
-					if (!ingredient.test(extracted))
+					if (!ingredient.test(items.getStackInSlot(slot)))
 						continue;
-					if (!simulate)
-						extracted.shrink(1);
-
-					extractedItemsFromSlot[slot]++;
-					continue Ingredients;
+					itemCounts[slot]--;
+					found = true;
+					break;
 				}
-
-				return false;
+				if (!found) {
+					ok = false;
+					break;
+				}
 			}
 
-			boolean fluidsAffected = false;
-			FluidIngredients: for (int i = 0; i < fluidIngredients.size(); i++) {
-				SizedFluidIngredient SizedFluidIngredient = fluidIngredients.get(i);
-				int amountRequired = SizedFluidIngredient.amount();
-
-				for (int tank = 0; tank < availableFluids.getTanks(); tank++) {
-					FluidStack fluidStack = availableFluids.getFluidInTank(tank);
-					if (simulate && fluidStack.getAmount() <= extractedFluidsFromTank[tank])
-						continue;
-					if (!SizedFluidIngredient.test(fluidStack))
-						continue;
-					int drainedAmount = Math.min(amountRequired, fluidStack.getAmount());
-					if (!simulate) {
-						fluidStack.shrink(drainedAmount);
-						fluidsAffected = true;
+			if (ok) {
+				for (SizedFluidIngredient fluidIngredient : fluidIngredients) {
+					int need = fluidIngredient.amount();
+					for (int tank = 0; tank < fluidAmounts.length && need > 0; tank++) {
+						if (!fluidIngredient.test(fluids.getFluidInTank(tank)))
+							continue;
+						int drain = Math.min(need, fluidAmounts[tank]);
+						fluidAmounts[tank] -= drain;
+						need -= drain;
 					}
-					amountRequired -= drainedAmount;
-					if (amountRequired != 0)
-						continue;
-					extractedFluidsFromTank[tank] += drainedAmount;
-					continue FluidIngredients;
+					if (need > 0) {
+						ok = false;
+						break;
+					}
 				}
+			}
 
+			if (!ok)
+				break;
+			batches++;
+		}
+
+		return batches;
+	}
+
+	private static boolean extractIngredients(IItemHandlerModifiable items, IFluidHandler fluids,
+			List<Ingredient> ingredients, List<SizedFluidIngredient> fluidIngredients, int batches) {
+		for (Ingredient ingredient : ingredients) {
+			int remaining = batches;
+			for (int slot = 0; slot < items.getSlots() && remaining > 0; slot++) {
+				ItemStack stack = items.getStackInSlot(slot);
+				if (stack.isEmpty() || !ingredient.test(stack))
+					continue;
+				int extracted = Math.min(remaining, stack.getCount());
+				stack.shrink(extracted);
+				remaining -= extracted;
+			}
+			if (remaining > 0)
 				return false;
-			}
+		}
 
-			if (fluidsAffected) {
-				centrifuge.getBehaviour(SmartFluidTankBehaviour.INPUT).forEach(TankSegment::onFluidStackChanged);
-				centrifuge.getBehaviour(SmartFluidTankBehaviour.OUTPUT).forEach(TankSegment::onFluidStackChanged);
+		for (SizedFluidIngredient fluidIngredient : fluidIngredients) {
+			int need = fluidIngredient.amount() * batches;
+			for (int tank = 0; tank < fluids.getTanks() && need > 0; tank++) {
+				FluidStack fluidStack = fluids.getFluidInTank(tank);
+				if (!fluidIngredient.test(fluidStack))
+					continue;
+				int drained = Math.min(need, fluidStack.getAmount());
+				fluidStack.shrink(drained);
+				need -= drained;
 			}
-
-			if (simulate) {
-				if (recipe instanceof CentrifugationRecipe centrifugeRecipe) {
-					RandomSource random = centrifuge.getLevel() != null ? centrifuge.getLevel().random : RandomSource.create();
-					recipeOutputItems.addAll(centrifugeRecipe.rollResults(random));
-					recipeOutputFluids.addAll(centrifugeRecipe.getFluidResults());
-				}
-			}
-
-			if (!centrifuge.acceptOutputs(recipeOutputItems, recipeOutputFluids, simulate))
+			if (need > 0)
 				return false;
 		}
 
 		return true;
+	}
+
+	private static List<ItemStack> collectItemOutputs(CentrifugationRecipe recipe, RandomSource random, int batches) {
+		List<ItemStack> outputs = new ArrayList<>();
+		for (int i = 0; i < batches; i++) {
+			for (ItemStack stack : recipe.rollResults(random))
+				ItemHelper.addToList(stack, outputs);
+		}
+		return outputs;
+	}
+
+	private static List<FluidStack> collectFluidOutputs(CentrifugationRecipe recipe, int batches) {
+		List<FluidStack> outputs = new ArrayList<>();
+		for (FluidStack fluid : recipe.getFluidResults()) {
+			if (fluid.isEmpty())
+				continue;
+			outputs.add(fluid.copyWithAmount(fluid.getAmount() * batches));
+		}
+		return outputs;
 	}
 
 	public CentrifugationRecipe(CentrifugationRecipeParams params) {
