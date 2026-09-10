@@ -20,8 +20,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.NonNullList;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.core.particles.ItemParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
@@ -31,12 +29,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.CraftingRecipe;
-import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
-import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -56,7 +53,7 @@ import java.util.*;
 
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
-public class VibratingTableBlockEntity extends KineticBlockEntity {
+public class VibratingTableBlockEntity extends KineticBlockEntity implements Clearable {
 	public SmartInventory inputInv;
 	public SmartInventory outputInv;
 	public IItemHandler capability;
@@ -66,7 +63,6 @@ public class VibratingTableBlockEntity extends KineticBlockEntity {
 	boolean lastRecipeIsAssembly;
 	VintageAdvancementBehaviour advancementBehaviour;
 
-	public static final TagKey<Item> storageTag = ItemTags.create(ResourceLocation.fromNamespaceAndPath("forge", "storage_blocks"));
 	public static final TagKey<Item> leavesTag = ItemTags.create(ResourceLocation.fromNamespaceAndPath("minecraft", "leaves"));
 
 	public VibratingTableBlockEntity(BlockEntityType<?> type, BlockPos pos, BlockState state) {
@@ -224,15 +220,21 @@ public class VibratingTableBlockEntity extends KineticBlockEntity {
 		ItemHelper.dropContents(level, worldPosition, outputInv);
 	}
 
+	@Override
+	public void clearContent() {
+		inputInv.clearContent();
+		outputInv.clearContent();
+	}
+
 	public boolean haveRecipe() {
 		return canProcess(inputInv.getStackInSlot(0));
 	}
 
 	public static boolean canUnpack(Recipe<?> recipe) {
-		if (!(recipe instanceof CraftingRecipe) || !VintageConfig.server().recipes.allowUnpackingOnVibratingTable.get()) return false;
-		NonNullList<Ingredient> ingredients = recipe.getIngredients();
-		if (ingredients.size() == 1) return ingredients.get(0).getItems()[0].is(storageTag);
-		return false;
+		if (!(recipe instanceof CraftingRecipe crafting)
+				|| !VintageConfig.server().recipes.allowUnpackingOnVibratingTable.get())
+			return false;
+		return VintageRecipesList.getUnpacking().contains(crafting);
 	}
 
 	private boolean canProcess(ItemStack stack) {
@@ -254,11 +256,17 @@ public class VibratingTableBlockEntity extends KineticBlockEntity {
 		if (VintageConfig.server().recipes.allowVibratingLeaves.get() && VintageRecipes.LEAVES_VIBRATING.find(inventoryIn, level)
 				.isPresent()) return true;
 
-		return (tester.getStackInSlot(0).is(storageTag) && VintageConfig.server().recipes.allowUnpackingOnVibratingTable.get());
+		return VintageConfig.server().recipes.allowUnpackingOnVibratingTable.get()
+				&& VintageRecipesList.findUnpacking(stack).isPresent();
 	}
 
 	private void process() {
 		RecipeWrapper inventoryIn = new RecipeWrapper(inputInv);
+
+		// Sequenced assembly binds the next result to a shared recipe instance.
+		// Refresh it at completion so another lookup cannot overwrite that result.
+		if (lastRecipeIsAssembly)
+			lastRecipe = null;
 
 		if (lastRecipe == null || !lastRecipe.matches(inventoryIn, level)) {
 			boolean found = false;
@@ -267,10 +275,12 @@ public class VibratingTableBlockEntity extends KineticBlockEntity {
 					VintageRecipes.VIBRATING.getType(), VibratingRecipe.class);
 			if (assemblyRecipe.isPresent()) {
 				lastRecipe = assemblyRecipe.get().value();
+				lastRecipeIsAssembly = true;
 				found = true;
 			}
 
 			if (!found) {
+				lastRecipeIsAssembly = false;
 				Optional<RecipeHolder<VibratingRecipe>> recipe = VintageRecipes.VIBRATING.find(inventoryIn, level);
 				if (recipe.isPresent()) {
 					lastRecipe = recipe.get().value();
@@ -278,31 +288,22 @@ public class VibratingTableBlockEntity extends KineticBlockEntity {
 				}
 			}
 
-			if (!found && VintageConfig.server().recipes.allowUnpackingOnVibratingTable.get() && inputInv.getStackInSlot(0).is(storageTag)) {
-				List<CraftingRecipe> recipes = VintageRecipesList.getUnpacking();
-				for (CraftingRecipe recipe : recipes) {
-					if (recipe.getIngredients().size() > 1) continue;
+			if (!found && VintageConfig.server().recipes.allowUnpackingOnVibratingTable.get()) {
+				Optional<CraftingRecipe> unpackingRecipe =
+						VintageRecipesList.findUnpacking(inputInv.getStackInSlot(0));
+				if (unpackingRecipe.isPresent()) {
+					ItemStack stackInSlot = inputInv.getStackInSlot(0);
+					stackInSlot.shrink(1);
+					inputInv.setStackInSlot(0, stackInSlot);
 
-					NonNullList<Ingredient> in = recipe.getIngredients();
-					for (Ingredient i : in) {
-						for (ItemStack stack : i.getItems()) {
-							Item ingredient = stack.getItem();
-							if (ingredient == inputInv.getStackInSlot(0).getItem()) {
-								ItemStack stackInSlot = inputInv.getStackInSlot(0);
-								stackInSlot.shrink(1);
-								inputInv.setStackInSlot(0, stackInSlot);
+					ItemStack result = unpackingRecipe.get().getResultItem(level.registryAccess()).copy();
+					ItemHandlerHelper.insertItemStacked(outputInv, result, false);
+					advancementBehaviour.awardVintageAdvancement(VintageAdvancements.USE_VIBRATION_TABLE);
 
-								ItemStack result = recipe.getResultItem(RegistryAccess.EMPTY).copy();
-								ItemHandlerHelper.insertItemStacked(outputInv, result, false);
-								advancementBehaviour.awardVintageAdvancement(VintageAdvancements.USE_VIBRATION_TABLE);
+					sendData();
+					setChanged();
 
-								sendData();
-								setChanged();
-
-								return;
-							}
-						}
-					}
+					return;
 				}
 			}
 

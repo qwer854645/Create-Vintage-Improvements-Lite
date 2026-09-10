@@ -16,7 +16,6 @@ import com.negodya1.vintageimprovements.content.kinetics.centrifuge.Centrifugati
 import com.negodya1.vintageimprovements.content.kinetics.grinder.PolishingRecipe;
 import com.negodya1.vintageimprovements.content.kinetics.vibration.LeavesVibratingRecipe;
 import com.negodya1.vintageimprovements.content.kinetics.vibration.VibratingRecipe;
-import com.negodya1.vintageimprovements.content.kinetics.vibration.VibratingTableBlockEntity;
 import com.negodya1.vintageimprovements.infrastructure.config.VCRecipes;
 import com.negodya1.vintageimprovements.infrastructure.config.VintageConfig;
 import com.simibubi.create.AllBlocks;
@@ -47,6 +46,7 @@ import mezz.jei.api.registration.IRecipeCategoryRegistration;
 import mezz.jei.api.registration.IRecipeRegistration;
 import mezz.jei.api.runtime.IIngredientManager;
 import net.createmod.catnip.config.ConfigBase.ConfigBool;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
@@ -54,9 +54,10 @@ import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.level.ItemLike;
 import net.minecraft.world.level.block.Blocks;
+
+import static com.simibubi.create.compat.jei.CreateJEI.consumeAllRecipes;
 
 @JeiPlugin
 public class VintageJEI implements IModPlugin {
@@ -133,9 +134,11 @@ public class VintageJEI implements IModPlugin {
          .add(
             this.builder(CraftingRecipe.class)
                .enableWhen(c -> c.allowUnpackingOnVibratingTable)
-               .addAllRecipesIf(
-                  r -> r instanceof CraftingRecipe && !(r instanceof ShapedRecipe) && r.getIngredients().size() == 1 && VibratingTableBlockEntity.canUnpack(r)
-               )
+               .addRecipeListConsumer(recipes -> {
+                  List<RecipeHolder<?>> allRecipes = new ArrayList<>();
+                  consumeAllRecipes(allRecipes::add);
+                  recipes.addAll(VintageRecipesList.findUnpackingRecipes(allRecipes, RegistryAccess.EMPTY));
+               })
                .catalyst(VintageBlocks.VIBRATING_TABLE::get)
                .doubleItemIcon((ItemLike)VintageBlocks.VIBRATING_TABLE.get(), Blocks.IRON_BLOCK)
                .emptyBackground(177, 70)

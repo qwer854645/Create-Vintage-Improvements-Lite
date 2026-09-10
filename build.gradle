@@ -132,9 +132,13 @@ dependencies {
     if (createSlim.exists()) implementation(files(createSlim))
     else implementation("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
 
-    def ponder = lib("ponder-neoforge-1.0.81+mc1.21.1.jar")
+    def ponder = lib("ponder-neoforge-1.0.82+mc1.21.1.jar")
     if (ponder.exists()) implementation(files(ponder))
-    else implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
+    else {
+        def ponderLegacy = lib("ponder-neoforge-1.0.81+mc1.21.1.jar")
+        if (ponderLegacy.exists()) implementation(files(ponderLegacy))
+        else implementation("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}")
+    }
 
     def flyApi = lib("flywheel-neoforge-api-1.21.1-1.0.6.jar")
     if (flyApi.exists()) compileOnly(files(flyApi))

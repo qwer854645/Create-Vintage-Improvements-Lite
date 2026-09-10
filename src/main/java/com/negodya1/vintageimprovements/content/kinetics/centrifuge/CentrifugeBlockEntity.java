@@ -32,6 +32,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
@@ -54,7 +55,7 @@ import java.util.stream.Collectors;
 
 @ParametersAreNonnullByDefault
 @MethodsReturnNonnullByDefault
-public class CentrifugeBlockEntity extends KineticBlockEntity implements IHaveGoggleInformation {
+public class CentrifugeBlockEntity extends KineticBlockEntity implements IHaveGoggleInformation, Clearable {
 	public SmartInventory inputInv;
 	public SmartInventory outputInv;
 	public SmartFluidTankBehaviour inputTank;
@@ -368,6 +369,14 @@ public class CentrifugeBlockEntity extends KineticBlockEntity implements IHaveGo
 		ItemHelper.dropContents(level, worldPosition, outputInv);
 	}
 
+	@Override
+	public void clearContent() {
+		inputInv.clearContent();
+		outputInv.clearContent();
+		basins = 0;
+		redstoneApp = false;
+	}
+
 	public boolean canProcess() {
 		return (getSpeed() == 0 || VintageConfig.common().easyCentrifuge.get()) && getBasins() >= 4;
 	}
@@ -464,13 +473,18 @@ public class CentrifugeBlockEntity extends KineticBlockEntity implements IHaveGo
 	}
 
 	private void process() {
+		// Sequenced assembly binds the next result to a shared recipe instance.
+		// Refresh it at completion so another lookup cannot overwrite that result.
+		if (lastRecipeIsAssembly)
+			lastRecipe = null;
+
 		if (lastRecipe == null || !CentrifugationRecipe.match(this, lastRecipe)) {
 			boolean found = false;
 			for (int i = 0; i < inputInv.getSlots(); i++) {
 				Optional<RecipeHolder<CentrifugationRecipe>> assemblyRecipe = SequencedAssemblyRecipe.
 						getRecipe(level, inputInv.getStackInSlot(i),
 								VintageRecipes.CENTRIFUGATION.getType(), CentrifugationRecipe.class);
-				if (assemblyRecipe.isPresent()) {
+				if (assemblyRecipe.isPresent() && CentrifugationRecipe.match(this, assemblyRecipe.get().value())) {
 					lastRecipe = assemblyRecipe.get().value();
 					lastRecipeIsAssembly = true;
 					found = true;
@@ -479,6 +493,7 @@ public class CentrifugeBlockEntity extends KineticBlockEntity implements IHaveGo
 			}
 
 			if (!found) {
+				lastRecipeIsAssembly = false;
 				List<Recipe<?>> recipes = getRecipes();
 				if (!recipes.isEmpty()) {
 					lastRecipe = (CentrifugationRecipe) recipes.get(0);
